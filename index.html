@@ -586,7 +586,13 @@
       </div>
       <button class="btn-start" onclick="startTest()">Comenzar →</button>
       <button onclick="openSessionHistory(S.currentFamilia, S.currentTema)" style="width:100%;margin-top:8px;padding:11px;border-radius:999px;border:1.5px solid var(--border);background:var(--surface);color:var(--muted);font-family:var(--sans);font-size:12.5px;font-weight:600;cursor:pointer;transition:all .15s" onmouseover="this.style.borderColor='var(--accent3)';this.style.color='var(--accent3)'" onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--muted)'">📊 Ver historial de sesiones</button>
-      <button onclick="deleteCurrentTema()" class="admin-only" style="width:100%;margin-top:10px;padding:11px;border-radius:999px;border:1.5px solid var(--danger);background:transparent;color:var(--danger);font-family:var(--sans);font-size:12.5px;font-weight:700;cursor:pointer;transition:all .15s" onmouseover="this.style.background='var(--danger-soft)'" onmouseout="this.style.background='transparent'">🗑 Eliminar este test</button>
+      <div class="admin-only">
+        <div id="gestionBox" style="display:none;gap:8px;margin-top:10px;flex-wrap:wrap">
+          <button id="btnRenombrar" onclick="abrirRenombrar()" style="flex:1;min-width:150px;padding:11px;border-radius:999px;border:1.5px solid var(--border);background:var(--surface);color:var(--muted);font-family:var(--sans);font-size:12.5px;font-weight:600;cursor:pointer;transition:all .15s" onmouseover="this.style.borderColor='var(--accent)';this.style.color='var(--accent)'" onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--muted)'">✏️ Renombrar</button>
+          <button id="btnMover" onclick="abrirMover()" style="flex:1;min-width:150px;padding:11px;border-radius:999px;border:1.5px solid var(--border);background:var(--surface);color:var(--muted);font-family:var(--sans);font-size:12.5px;font-weight:600;cursor:pointer;transition:all .15s" onmouseover="this.style.borderColor='var(--accent)';this.style.color='var(--accent)'" onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--muted)'">📂 Mover a otra familia</button>
+        </div>
+      </div>
+      <button id="btnEliminarSel" onclick="deleteCurrentTema()" class="admin-only" style="width:100%;margin-top:10px;padding:11px;border-radius:999px;border:1.5px solid var(--danger);background:transparent;color:var(--danger);font-family:var(--sans);font-size:12.5px;font-weight:700;cursor:pointer;transition:all .15s" onmouseover="this.style.background='var(--danger-soft)'" onmouseout="this.style.background='transparent'">🗑 Eliminar este test</button>
     </div>
 
     <!-- STUDY VIEW -->
@@ -1289,6 +1295,7 @@ function selectFallos(familia, subtema){
   $("modeSub").textContent="Hasta 30 preguntas falladas · Al acertar se eliminan del banco";
   updateStats();
   renderTestStats();
+  renderGestion();
 }
 
 function selectTopic(familia,subtema,tema){
@@ -1315,6 +1322,7 @@ function selectTopic(familia,subtema,tema){
   $("modeSub").textContent=`${modeCnt} preguntas · Elige el modo de estudio`;
   updateStats();
   renderTestStats();
+  renderGestion();
 }
 
 function setMode(m){
@@ -2268,8 +2276,11 @@ function renderRepasar(){
 
 // ── DELETE CURRENT TEMA ────────────────────────────────────────────────────
 async function deleteCurrentTema(){
+  if(currentRol!=="admin"||S.currentFallos) return;
   const familia=S.currentFamilia, subtema=S.currentSubtema, tema=S.currentTema;
   if(!familia) return;
+  // Familia completa seleccionada ("Todas"): flujo propio con confirmación detallada
+  if(!tema&&!subtema){await deleteFamilia(familia);return;}
   const nombre=tema||subtema||familia;
   const fam=S.byFamilia[familia];
   let temasToDelete=[];
@@ -2287,6 +2298,234 @@ Se borrarán ${cnt} preguntas. Esta acción no se puede deshacer.`)) return;
   hideAll();
   $("emptyState").style.display="flex";
   S.currentFamilia=null;S.currentSubtema=null;S.currentTema=null;
+}
+
+// ── ELIMINAR FAMILIA COMPLETA ─────────────────────────────────────────────
+async function deleteFamilia(familia){
+  if(currentRol!=="admin"){alert("Solo el administrador puede eliminar familias.");return;}
+  const fam=S.byFamilia[familia];
+  if(!fam) return;
+  const enc=encodeURIComponent;
+  const nT=new Set(fam.allQuestions.map(q=>q.tema)).size, nQ=fam.allQuestions.length;
+  if(!confirm(`¿Eliminar la familia "${familia}"?\n\nSe borrarán ${nT} test${nT===1?"":"s"} y ${nQ} pregunta${nQ===1?"":"s"}. Esta acción no se puede deshacer.`)) return;
+  try{
+    setStatus("ok",`Eliminando la familia "${familia}"…`);
+    const borradas=await sf(`/preguntas?familia=eq.${enc(familia)}&select=familia`,{method:"DELETE",prefer:"return=representation"});
+    if(!borradas||!borradas.length) throw new Error("No se borró ninguna pregunta (¿permisos?). No se cambió nada.");
+    // Progresos a medias de esa familia: si no se limpian, quedarían tarjetas "En curso" huérfanas
+    try{ await sf(`/progreso?familia=eq.${enc(familia)}`,{method:"DELETE",prefer:"return=minimal"}); }catch(e){console.warn("progreso:",e);}
+    const preguntas=await dbLoadPreguntas();
+    loadQs(preguntas);
+    renderHomeInCurso();
+    setStatus("ok",`Familia "${familia}" eliminada (${borradas.length} preguntas)`);
+  }catch(e){setStatus("err","Error: "+e.message);alert("No se pudo eliminar la familia:\n"+e.message);}
+}
+
+// ── GESTIÓN: RENOMBRAR / MOVER (test, subfamilia, familia) ─────────────────
+// familia, subtema y tema se guardan como TEXTO en `preguntas` y se copian tal cual en
+// historial, historial_detalle, progreso y preguntas_falladas. Por eso, al renombrar o mover,
+// se actualiza `preguntas` (fuente de verdad) y después se propaga a las copias.
+let gestion=null;
+const TABLAS_DERIVADAS=["historial","historial_detalle","progreso","preguntas_falladas"];
+
+function nivelActual(){return S.currentTema?"tema":(S.currentSubtema?"sub":"fam");}
+
+function renderGestion(){
+  const box=$("gestionBox"),rBtn=$("btnRenombrar"),mBtn=$("btnMover"),dBtn=$("btnEliminarSel");
+  if(!box||!rBtn||!mBtn||!dBtn) return;
+  const ok=currentRol==="admin"&&!!S.currentFamilia&&!S.currentFallos;
+  box.style.display=ok?"flex":"none";
+  dBtn.style.display=ok?"":"none";
+  if(!ok) return;
+  const n=nivelActual();
+  rBtn.textContent=n==="tema"?"✏️ Renombrar test":n==="sub"?"✏️ Renombrar subfamilia":"✏️ Renombrar familia";
+  mBtn.style.display=n==="tema"?"":"none";
+  dBtn.textContent=n==="tema"?"🗑 Eliminar este test":n==="sub"?"🗑 Eliminar esta subfamilia":"🗑 Eliminar esta familia";
+}
+
+function cerrarGestion(){$("gestionModal").style.display="none";gestion=null;}
+
+function gestionError(t){const m=$("gestionMsg");if(!m)return;m.textContent=t;m.style.display="block";}
+
+function abrirRenombrar(){
+  if(currentRol!=="admin"||!S.currentFamilia||S.currentFallos) return;
+  const nivel=nivelActual();
+  const actual=nivel==="tema"?S.currentTema:nivel==="sub"?S.currentSubtema:S.currentFamilia;
+  gestion={modo:"rename",nivel,familia:S.currentFamilia,subtema:S.currentSubtema,tema:S.currentTema};
+  $("gestionTitle").textContent="✏️ Renombrar "+(nivel==="tema"?"test":nivel==="sub"?"subfamilia":"familia");
+  $("gestionBody").innerHTML=`
+    <div class="edit-field"><div class="edit-label">Nuevo nombre</div><input class="edit-input" id="gestionInput" type="text" autocomplete="off"/></div>
+    <div style="font-size:11.5px;color:var(--muted);line-height:1.5;margin-bottom:12px">El historial, el progreso y los fallos asociados también se actualizan.</div>
+    <div id="gestionMsg" style="display:none;margin-bottom:10px;padding:9px 12px;border-radius:10px;font-size:12px;font-weight:600;background:var(--danger-soft);color:var(--danger);border:1px solid var(--danger)"></div>
+    <button class="edit-save-btn" id="gestionOk" onclick="confirmarGestion()">Guardar</button>`;
+  const inp=$("gestionInput");
+  inp.value=actual;
+  inp.addEventListener("keydown",e=>{if(e.key==="Enter"){e.preventDefault();confirmarGestion();}});
+  $("gestionModal").style.display="flex";
+  setTimeout(()=>{inp.focus();inp.select();},30);
+}
+
+function abrirMover(){
+  if(currentRol!=="admin"||!S.currentFamilia||!S.currentTema||S.currentFallos) return;
+  gestion={modo:"move",nivel:"tema",familia:S.currentFamilia,subtema:S.currentSubtema,tema:S.currentTema};
+  $("gestionTitle").textContent="📂 Mover test";
+  $("gestionBody").innerHTML=`
+    <div style="font-size:12.5px;color:var(--muted);line-height:1.5;margin-bottom:14px">Test: <b id="mvNombre" style="color:var(--text)"></b><br>Se mueven sus preguntas y también su historial, progreso y fallos.</div>
+    <div class="edit-field"><div class="edit-label">Familia destino</div>
+      <select class="edit-input" id="mvFam"></select>
+      <input class="edit-input" id="mvFamNueva" type="text" placeholder="Nombre de la nueva familia" style="display:none"/></div>
+    <div class="edit-field"><div class="edit-label">Subfamilia destino</div>
+      <select class="edit-input" id="mvSub"></select>
+      <input class="edit-input" id="mvSubNueva" type="text" placeholder="Nombre de la nueva subfamilia" style="display:none"/></div>
+    <div id="gestionMsg" style="display:none;margin-bottom:10px;padding:9px 12px;border-radius:10px;font-size:12px;font-weight:600;background:var(--danger-soft);color:var(--danger);border:1px solid var(--danger)"></div>
+    <button class="edit-save-btn" id="gestionOk" onclick="confirmarGestion()">Mover</button>`;
+  $("mvNombre").textContent=gestion.tema;
+  const selFam=$("mvFam");
+  S.familias.forEach(f=>selFam.appendChild(new Option(f,f)));
+  selFam.appendChild(new Option("➕ Nueva familia…","__nueva__"));
+  selFam.value=gestion.familia;
+  const poblarSubs=()=>{
+    const selSub=$("mvSub");selSub.innerHTML="";
+    const nueva=selFam.value==="__nueva__";
+    $("mvFamNueva").style.display=nueva?"":"none";
+    selSub.appendChild(new Option("(sin subfamilia)",""));
+    let subs=[];
+    if(!nueva&&S.byFamilia[selFam.value]) subs=Object.keys(S.byFamilia[selFam.value].subtemas).filter(s=>s!=="_nosub").sort((a,b)=>a.localeCompare(b,"es"));
+    subs.forEach(s=>selSub.appendChild(new Option(s,s)));
+    selSub.appendChild(new Option("➕ Nueva subfamilia…","__nueva__"));
+    const orig=gestion.subtema||"";
+    selSub.value=subs.includes(orig)?orig:"";
+    $("mvSubNueva").style.display="none";
+  };
+  selFam.addEventListener("change",poblarSubs);
+  $("mvSub").addEventListener("change",()=>{$("mvSubNueva").style.display=$("mvSub").value==="__nueva__"?"":"none";});
+  poblarSubs();
+  $("gestionModal").style.display="flex";
+}
+
+async function patchTabla(tabla,filtro,cambios){
+  const rows=await sf(`/${tabla}?${filtro}&select=familia`,{method:"PATCH",prefer:"return=representation",body:JSON.stringify(cambios)});
+  return rows?rows.length:0;
+}
+
+// Propaga el cambio a las copias; si alguna tabla falla se sigue con las demás y se devuelve la lista de fallos
+async function cascadaDerivadas(filtro,generales,fallos){
+  const avisos=[];
+  for(const t of TABLAS_DERIVADAS){
+    const cambios=t==="preguntas_falladas"?fallos:generales;
+    if(!cambios||!Object.keys(cambios).length) continue;
+    try{ await sf(`/${t}?${filtro}`,{method:"PATCH",prefer:"return=minimal",body:JSON.stringify(cambios)}); }
+    catch(e){console.warn("Cascada en "+t+":",e);avisos.push(t);}
+  }
+  return avisos;
+}
+
+function actualizarPinSemana(cambios){
+  const cur=getSemanaActual();
+  if(!cur) return;
+  if(cambios.familiaOld&&cur.familia===cambios.familiaOld&&cambios.familiaNew) cur.familia=cambios.familiaNew;
+  if(cambios.subOld&&cur.familia===cambios.familiaRef&&cur.sub===cambios.subOld&&cambios.subNew) cur.sub=cambios.subNew;
+  try{localStorage.setItem("semanaActual",JSON.stringify(cur));}catch(e){}
+}
+
+async function recargarTrasGestion(destino){
+  const [preguntas,hist]=await Promise.all([dbLoadPreguntas(),dbLoadHistory()]);
+  history=hist;
+  loadQs(preguntas);
+  renderHistory();
+  const f=S.byFamilia[destino.familia];
+  if(!f) return;
+  const subKey=destino.subtema||"_nosub";
+  if(destino.tema&&f.subtemas[subKey]&&f.subtemas[subKey].topics[destino.tema]) selectTopic(destino.familia,destino.subtema||null,destino.tema);
+  else if(destino.subtema&&f.subtemas[destino.subtema]) selectTopic(destino.familia,destino.subtema,null);
+  else selectTopic(destino.familia,null,null);
+}
+
+async function confirmarGestion(){
+  const g=gestion;
+  if(!g||currentRol!=="admin") return;
+  const btn=$("gestionOk"),msg=$("gestionMsg");
+  if(msg) msg.style.display="none";
+  btn.disabled=true;const txt=btn.textContent;btn.textContent="Guardando…";
+  try{
+    const r=g.modo==="rename"?await ejecutarRenombrar(g):await ejecutarMover(g);
+    if(!r){btn.disabled=false;btn.textContent=txt;return;} // cancelado por el usuario (fusión) o sin cambios
+    cerrarGestion();
+    await recargarTrasGestion(r.destino);
+    setStatus("ok",r.mensaje);
+    if(r.avisos&&r.avisos.length) alert(`El cambio se aplicó a las preguntas, pero no se pudo actualizar en: ${r.avisos.join(", ")}.\nPuede ser un tema de permisos (RLS) en Supabase.`);
+  }catch(e){
+    console.warn(e);
+    gestionError(e.message||String(e));
+    btn.disabled=false;btn.textContent=txt;
+  }
+}
+
+async function ejecutarRenombrar(g){
+  const enc=encodeURIComponent;
+  const nuevo=($("gestionInput").value||"").trim();
+  if(!nuevo) throw new Error("El nombre no puede estar vacío.");
+  const fam=S.byFamilia[g.familia];
+  if(!fam) throw new Error("No se encuentra la familia seleccionada.");
+
+  if(g.nivel==="tema"){
+    if(nuevo===g.tema){cerrarGestion();return null;}
+    if(fam.allQuestions.some(q=>q.tema===nuevo)) throw new Error(`Ya existe un test llamado "${nuevo}" en esta familia.`);
+    const filtro=`familia=eq.${enc(g.familia)}&tema=eq.${enc(g.tema)}`;
+    const n=await patchTabla("preguntas",filtro,{tema:nuevo});
+    if(!n) throw new Error("No se actualizó ninguna pregunta (¿permisos?). No se cambió nada.");
+    const avisos=await cascadaDerivadas(filtro,{tema:nuevo},{tema:nuevo});
+    return {destino:{familia:g.familia,subtema:g.subtema,tema:nuevo},mensaje:`Test renombrado a "${nuevo}"`,avisos};
+  }
+
+  if(g.nivel==="sub"){
+    if(nuevo===g.subtema){cerrarGestion();return null;}
+    if(nuevo==="_nosub") throw new Error("Ese nombre no está permitido.");
+    if(fam.subtemas[nuevo]&&!confirm(`Ya existe la subfamilia "${nuevo}".\n¿Fusionar "${g.subtema}" dentro de ella?`)) return null;
+    const filtro=`familia=eq.${enc(g.familia)}&subtema=eq.${enc(g.subtema)}`;
+    const n=await patchTabla("preguntas",filtro,{subtema:nuevo});
+    if(!n) throw new Error("No se actualizó ninguna pregunta (¿permisos?). No se cambió nada.");
+    const avisos=await cascadaDerivadas(filtro,null,{subtema:nuevo}); // solo preguntas_falladas guarda el subtema
+    actualizarPinSemana({subOld:g.subtema,subNew:nuevo,familiaRef:g.familia});
+    return {destino:{familia:g.familia,subtema:nuevo,tema:null},mensaje:`Subfamilia renombrada a "${nuevo}"`,avisos};
+  }
+
+  // familia
+  if(nuevo===g.familia){cerrarGestion();return null;}
+  const destFam=S.byFamilia[nuevo];
+  if(destFam){
+    const temasDest=new Set(destFam.allQuestions.map(q=>q.tema));
+    const choque=[...new Set(fam.allQuestions.map(q=>q.tema))].filter(t=>temasDest.has(t));
+    if(choque.length) throw new Error(`Ya existe la familia "${nuevo}" y tiene tests con el mismo nombre (${choque.slice(0,3).join(", ")}${choque.length>3?"…":""}). Renombra esos tests antes de fusionar.`);
+    if(!confirm(`Ya existe la familia "${nuevo}".\n¿Fusionar "${g.familia}" dentro de ella?`)) return null;
+  }
+  const filtro=`familia=eq.${enc(g.familia)}`;
+  const n=await patchTabla("preguntas",filtro,{familia:nuevo});
+  if(!n) throw new Error("No se actualizó ninguna pregunta (¿permisos?). No se cambió nada.");
+  const avisos=await cascadaDerivadas(filtro,{familia:nuevo},{familia:nuevo});
+  if(fcm[g.familia]&&!fcm[nuevo]) fcm[nuevo]=fcm[g.familia]; // conserva el color de la familia
+  actualizarPinSemana({familiaOld:g.familia,familiaNew:nuevo});
+  return {destino:{familia:nuevo,subtema:null,tema:null},mensaje:`Familia renombrada a "${nuevo}"`,avisos};
+}
+
+async function ejecutarMover(g){
+  const enc=encodeURIComponent;
+  const famVal=$("mvFam").value, subVal=$("mvSub").value;
+  const famDest=famVal==="__nueva__"?$("mvFamNueva").value.trim():famVal;
+  const subDest=subVal==="__nueva__"?$("mvSubNueva").value.trim():subVal; // "" = sin subfamilia
+  if(!famDest) throw new Error("Escribe el nombre de la nueva familia.");
+  if(subVal==="__nueva__"&&!subDest) throw new Error("Escribe el nombre de la nueva subfamilia.");
+  if(subDest==="_nosub") throw new Error("Ese nombre de subfamilia no está permitido.");
+  if(famDest===g.familia&&subDest===(g.subtema||"")) throw new Error("El test ya está en esa familia y subfamilia.");
+  const destFam=S.byFamilia[famDest];
+  if(famDest!==g.familia&&destFam&&destFam.allQuestions.some(q=>q.tema===g.tema)) throw new Error(`En "${famDest}" ya hay un test llamado "${g.tema}". Renómbralo antes de moverlo.`);
+  const filtro=`familia=eq.${enc(g.familia)}&tema=eq.${enc(g.tema)}`;
+  const n=await patchTabla("preguntas",filtro,{familia:famDest,subtema:subDest});
+  if(!n) throw new Error("No se movió ninguna pregunta (¿permisos?). No se cambió nada.");
+  const generales=famDest!==g.familia?{familia:famDest}:null; // historial/progreso no guardan subtema
+  const avisos=await cascadaDerivadas(filtro,generales,{familia:famDest,subtema:subDest});
+  const donde=subDest?`${famDest} › ${subDest}`:famDest;
+  return {destino:{familia:famDest,subtema:subDest||null,tema:g.tema},mensaje:`"${g.tema}" movido a ${donde}`,avisos};
 }
 
 // ── TEMPLATE DOWNLOAD ─────────────────────────────────────────────────────
@@ -2424,6 +2663,17 @@ init();
       <div id="editModalMsg" style="display:none;margin-bottom:10px;padding:9px 12px;border-radius:10px;font-size:12px;font-weight:600"></div>
       <button class="edit-save-btn" id="editSaveBtn" onclick="saveEditQuestion()">Guardar cambios</button>
     </div>
+  </div>
+</div>
+
+<!-- GESTIÓN MODAL (renombrar / mover) -->
+<div class="edit-modal-overlay" id="gestionModal" style="display:none" onclick="if(event.target===this)cerrarGestion()">
+  <div class="edit-modal-box" style="max-width:460px">
+    <div class="modal-hdr">
+      <div class="modal-title" id="gestionTitle">Gestionar</div>
+      <button class="modal-close" onclick="cerrarGestion()">✕</button>
+    </div>
+    <div class="modal-body" id="gestionBody" style="padding:20px;overflow-y:auto"></div>
   </div>
 </div>
 
