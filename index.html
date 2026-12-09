@@ -110,6 +110,12 @@
     .btn-start{width:100%;padding:13px;border-radius:999px;background:var(--accent);color:#fff;font-family:var(--sans);font-size:14px;font-weight:700;border:none;cursor:pointer;transition:all .15s;box-shadow:var(--shadow-sm);}
     .btn-start:hover{filter:brightness(1.06);box-shadow:var(--shadow-md);transform:translateY(-1px);}
 
+    /* PESTAÑAS ÚLTIMOS TESTS */
+    .recent-tabs{display:flex;gap:8px;margin-bottom:12px;flex-wrap:wrap;}
+    .recent-tab{padding:8px 14px;border-radius:999px;border:1.5px solid var(--border);background:var(--surface);color:var(--muted);font-family:var(--sans);font-size:12px;font-weight:700;cursor:pointer;transition:all .15s;}
+    .recent-tab:hover{border-color:var(--accent);color:var(--accent);}
+    .recent-tab.active{border-color:var(--accent);background:var(--accent-soft);color:var(--accent);}
+
     /* HISTORIAL SESIONES */
     .sesion-row{display:flex;align-items:center;gap:10px;padding:10px 12px;border-radius:10px;border:1px solid var(--border);background:var(--surface2);cursor:pointer;transition:all .12s;margin-bottom:6px;}
     .sesion-row:hover{border-color:var(--accent);background:var(--accent-soft);}
@@ -559,6 +565,10 @@
       </div>
       <div>
         <div class="home-section-title">Últimos tests realizados</div>
+        <div class="recent-tabs">
+          <button class="recent-tab active" id="recentTabExamen" onclick="setRecentTab('examen')">📝 Hechos como examen</button>
+          <button class="recent-tab" id="recentTabEstudio" onclick="setRecentTab('estudio')">📖 Hechos en estudio</button>
+        </div>
         <div id="homeRecentList"><div class="home-empty">Aún no has realizado ningún test.</div></div>
       </div>
     </div>
@@ -583,6 +593,11 @@
           <div class="mc-title">Repasar</div>
           <div class="mc-desc">Ver todas las preguntas con sus respuestas y página del libro.</div>
         </div>
+      </div>
+      <div id="fallosCountBox" style="display:none;align-items:center;gap:10px;margin:0 0 12px;padding:12px 14px;border-radius:14px;border:1.5px solid var(--border);background:var(--surface)">
+        <label for="fallosCountInput" style="font-size:13px;font-weight:700;color:var(--text);flex:1">Nº de preguntas a realizar</label>
+        <input type="number" id="fallosCountInput" min="1" value="30" inputmode="numeric" style="width:80px;padding:8px 10px;border-radius:10px;border:1.5px solid var(--border);background:var(--surface2);color:var(--text);font-family:var(--sans);font-size:14px;font-weight:700;text-align:center">
+        <span id="fallosCountMax" style="font-size:12px;color:var(--muted);white-space:nowrap"></span>
       </div>
       <button class="btn-start" onclick="startTest()">Comenzar →</button>
       <button onclick="openSessionHistory(S.currentFamilia, S.currentTema)" style="width:100%;margin-top:8px;padding:11px;border-radius:999px;border:1.5px solid var(--border);background:var(--surface);color:var(--muted);font-family:var(--sans);font-size:12.5px;font-weight:600;cursor:pointer;transition:all .15s" onmouseover="this.style.borderColor='var(--accent3)';this.style.color='var(--accent3)'" onmouseout="this.style.borderColor='var(--border)';this.style.color='var(--muted)'">📊 Ver historial de sesiones</button>
@@ -820,7 +835,15 @@ async function sf(path,opts={}){
   const t=await r.text(); return t?JSON.parse(t):[];
 }
 async function dbSaveEntry(e){
-  const rows=await sf("/historial",{method:"POST",prefer:"return=representation",body:JSON.stringify({familia:e.familia,tema:e.tema,correct:e.correct,wrong:e.wrong,total:e.total,percent:e.percent,duration:e.duration,user_email:currentUser?.email||""})});
+  const base={familia:e.familia,tema:e.tema,correct:e.correct,wrong:e.wrong,total:e.total,percent:e.percent,duration:e.duration,user_email:currentUser?.email||""};
+  let rows;
+  try{
+    rows=await sf("/historial",{method:"POST",prefer:"return=representation",body:JSON.stringify({...base,modo:e.modo||"examen"})});
+  }catch(err){
+    // Si la columna "modo" aún no existe en Supabase, guardamos sin ella para no perder el test
+    console.warn("Guardando sin columna modo (¿falta crearla en Supabase?):",err);
+    rows=await sf("/historial",{method:"POST",prefer:"return=representation",body:JSON.stringify(base)});
+  }
   const id=rows&&rows[0]?rows[0].id:null;
   console.log("dbSaveEntry id:", id, rows);
   return id;
@@ -856,7 +879,7 @@ async function dbLoadHistorialByTema(familia,tema){
 async function dbLoadHistory(){
   const email = currentUser?.email||"";
   const rows=await sf(`/historial?order=fecha.desc&limit=200&user_email=eq.${encodeURIComponent(email)}`);
-  return rows.map(r=>({familia:r.familia,tema:r.tema,correct:r.correct,wrong:r.wrong,total:r.total,percent:r.percent,duration:r.duration,fecha:r.fecha,date:new Date(r.fecha).toLocaleDateString("es-ES",{day:"2-digit",month:"2-digit"})+" "+new Date(r.fecha).toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"}),id:r.id}));
+  return rows.map(r=>({familia:r.familia,tema:r.tema,correct:r.correct,wrong:r.wrong,total:r.total,percent:r.percent,duration:r.duration,fecha:r.fecha,modo:r.modo==="estudio"?"estudio":"examen",date:new Date(r.fecha).toLocaleDateString("es-ES",{day:"2-digit",month:"2-digit"})+" "+new Date(r.fecha).toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"}),id:r.id}));
 }
 async function dbDeleteAll(){await sf("/historial?id=neq.00000000-0000-0000-0000-000000000000",{method:"DELETE",prefer:"return=minimal"});}
 async function dbSavePreguntas(rows){
@@ -944,10 +967,10 @@ async function dbRemoveFallada(q){
   setTimeout(()=>{ if(S.questions.length) renderFamilias(); },600);
 }
 
-async function dbLoadFalladas(familia, subtema){
+async function dbLoadFalladas(familia, subtema, limite=30){
   const enc=encodeURIComponent;
   const email=currentUser?.email||"";
-  let url=`/preguntas_falladas?user_email=eq.${enc(email)}&order=veces_fallada.desc&limit=30`;
+  let url=`/preguntas_falladas?user_email=eq.${enc(email)}&order=veces_fallada.desc&limit=${Math.max(1,Math.min(parseInt(limite)||30,5000))}`;
   if(familia) url+=`&familia=eq.${enc(familia)}`;
   if(subtema) url+=`&subtema=eq.${enc(subtema)}`;
   try{
@@ -998,6 +1021,8 @@ function temaHechoEstaSemana(familia,tema){
   return history.some(h=>h.familia===familia&&h.tema===tema&&new Date(h.fecha).getTime()>=desde);
 }
 let history=[];
+// Los tests hechos en modo estudio NO cuentan en el rendimiento (medias, donut, estadísticas)
+function histExamen(){return history.filter(h=>h.modo!=="estudio");}
 const $=id=>document.getElementById(id);
 const FAM_COLORS=["#58a6ff","#d2a8ff","#3fb950","#f78166","#e3b341","#79c0ff","#ffa657"];
 let fcm={};
@@ -1292,7 +1317,18 @@ function selectFallos(familia, subtema){
   if(window.innerWidth<=768) mobShow("center");
   const label=subtema?`Repaso fallos · ${subtema}`:`Repaso fallos · ${familia}`;
   $("modeTitle").textContent=label;
-  $("modeSub").textContent="Hasta 30 preguntas falladas · Al acertar se eliminan del banco";
+  $("modeSub").textContent="Elige cuántas preguntas falladas quieres hacer · Al acertar se eliminan del banco";
+  // Selector del número de preguntas
+  const box=$("fallosCountBox"), inp=$("fallosCountInput"), mx=$("fallosCountMax");
+  box.style.display="flex";
+  mx.textContent="";
+  dbCountFalladas(familia,subtema).then(n=>{
+    // Solo si seguimos en esta misma sección de fallos
+    if(!S.currentFallos||S.currentFamilia!==familia||S.currentSubtema!==subtema) return;
+    inp.max=Math.max(n,1);
+    inp.value=Math.max(1,Math.min(30,n));
+    mx.textContent=`de ${n} disponibles`;
+  });
   updateStats();
   renderTestStats();
   renderGestion();
@@ -1303,6 +1339,7 @@ function selectTopic(familia,subtema,tema){
   S.answers={};S.examAnswers={};S.currentIndex=0;
   renderFamilias();hideAll(false);
   $("modeSelector").style.display="block";
+  $("fallosCountBox").style.display="none";
   // Auto-close left panel on mobile
   if(window.innerWidth<=768) mobShow("center");
   const fam=S.byFamilia[familia];
@@ -1335,7 +1372,9 @@ function setMode(m){
 async function startTest(){
   let qs;
   if(S.currentFallos){
-    qs=await dbLoadFalladas(S.currentFamilia, S.currentSubtema);
+    const pedido=parseInt($("fallosCountInput").value);
+    const n=Number.isFinite(pedido)&&pedido>0?pedido:30;
+    qs=await dbLoadFalladas(S.currentFamilia, S.currentSubtema, n);
     if(!qs.length){alert("No tienes preguntas falladas en esta sección.");backToSelector();return;}
   } else {
     const fam=S.byFamilia[S.currentFamilia];
@@ -1600,7 +1639,7 @@ function renderHomeDonutChart(){
 
   // STRICT: only the 3 main familias, never subtemas or stray values
   const stats=MAIN_FAMILIAS.map(familia=>{
-    const entries=history.filter(h=>h.familia===familia);
+    const entries=histExamen().filter(h=>h.familia===familia);
     const avg=entries.length?entries.reduce((s,e)=>s+e.percent,0)/entries.length:0;
     return{familia,avg,count:entries.length};
   });
@@ -1690,9 +1729,9 @@ function renderGeneralStats(){
   const wrap=$("generalStatsWrap");wrap.innerHTML="";
   // Include any familia present in history that isn't one of the 3 main ones too
   const familias=[...MAIN_FAMILIAS];
-  history.forEach(h=>{if(!familias.includes(h.familia))familias.push(h.familia);});
+  histExamen().forEach(h=>{if(!familias.includes(h.familia))familias.push(h.familia);});
   familias.forEach(familia=>{
-    const entries=history.filter(h=>h.familia===familia);
+    const entries=histExamen().filter(h=>h.familia===familia);
     const color=gc(familia);
     const box=document.createElement("div");
     box.style.cssText="display:flex;align-items:center;gap:10px;padding:9px 11px;border-radius:12px;border:1px solid var(--border-soft);background:var(--surface2);margin-bottom:6px";
@@ -1724,18 +1763,18 @@ function renderTestStats(){
   let entries, label, title;
   if(S.currentTema){
     // Specific test selected: stats for that test only
-    entries=history.filter(h=>h.familia===S.currentFamilia&&h.tema===S.currentTema);
+    entries=histExamen().filter(h=>h.familia===S.currentFamilia&&h.tema===S.currentTema);
     label="este test";title="Este test";
   } else if(S.currentSubtema){
     // Subtema selected (no specific test): stats for all tests within this subtema
     const fam=S.byFamilia[S.currentFamilia];
     const sub=fam?.subtemas?.[S.currentSubtema];
     const temas=sub?Object.keys(sub.topics):[];
-    entries=history.filter(h=>h.familia===S.currentFamilia&&temas.includes(h.tema));
+    entries=histExamen().filter(h=>h.familia===S.currentFamilia&&temas.includes(h.tema));
     label="esta subfamilia";title="Esta subfamilia";
   } else {
     // Whole familia selected ("Todas"): stats for every test in this familia
-    entries=history.filter(h=>h.familia===S.currentFamilia);
+    entries=histExamen().filter(h=>h.familia===S.currentFamilia);
     label="esta familia";title="Esta familia";
   }
   $("testStatsLabel").textContent=title;
@@ -1764,7 +1803,7 @@ async function addToHistory(){
   const duration=Math.round((endTime-startTime)/1000);
   const now=new Date();
   const date=now.toLocaleDateString("es-ES",{day:"2-digit",month:"2-digit"})+" "+now.toLocaleTimeString("es-ES",{hour:"2-digit",minute:"2-digit"});
-  const entry={familia:currentFamilia,tema:currentTema||"Todas",correct:correctas,wrong:incorrectas,total,percent:Math.round(nota*10),duration,date,fecha:now.toISOString(),user_email:currentUser?.email};
+  const entry={familia:currentFamilia,tema:currentTema||"Todas",correct:correctas,wrong:incorrectas,total,percent:Math.round(nota*10),duration,date,fecha:now.toISOString(),user_email:currentUser?.email,modo:S.mode==="estudio"?"estudio":"examen"};
   history.unshift(entry);renderHistory();renderFamilias();
   try{
     const histId=await dbSaveEntry(entry);
@@ -1780,8 +1819,9 @@ async function dbLoadSesiones(familia, tema){
   if(!tema) return []; // No mostrar historial si no hay tema seleccionado
   try{
     // Only return exact matches for this familia + tema
-    const rows=await sf(`/historial?user_email=eq.${enc(email)}&familia=eq.${enc(familia)}&tema=eq.${enc(tema)}&order=fecha.desc&limit=10&select=id,familia,tema,correct,wrong,total,percent,duration,fecha`);
-    return rows;
+    const q=`/historial?user_email=eq.${enc(email)}&familia=eq.${enc(familia)}&tema=eq.${enc(tema)}&order=fecha.desc&limit=10&select=id,familia,tema,correct,wrong,total,percent,duration,fecha`;
+    try{ return await sf(q+",modo"); }
+    catch(_){ return await sf(q); } // columna "modo" aún no creada
   }catch(e){console.error("dbLoadSesiones error:",e);return[];}
 }
 
@@ -1987,7 +2027,7 @@ async function openSessionHistory(familia, tema){
     row.innerHTML=`
       <div class="session-ring ${rc}">${nota}</div>
       <div class="session-info">
-        <div class="session-date">${dateStr}</div>
+        <div class="session-date">${dateStr} · ${s.modo==="estudio"?"📖 Estudio":"📝 Examen"}</div>
         <div class="session-meta">✓ ${s.correct} correctas · ✗ ${s.wrong} incorrectas · ${s.total} preguntas · ⏱ ${formatTime(s.duration||0)}</div>
       </div>
       <span style="color:var(--muted2);font-size:16px">›</span>
@@ -2152,16 +2192,25 @@ async function renderHomeInCurso(){
   });
 }
 
+let recentTab="examen";
+function setRecentTab(t){
+  recentTab=t;
+  renderHomeRecent();
+}
 function renderHomeRecent(){
   const wrap=$("homeRecentList");
   if(!wrap) return;
-  if(!history.length){
-    wrap.innerHTML='<div class="home-empty">Aún no has realizado ningún test.</div>';
+  const tabE=$("recentTabExamen"), tabS=$("recentTabEstudio");
+  if(tabE) tabE.classList.toggle("active",recentTab==="examen");
+  if(tabS) tabS.classList.toggle("active",recentTab==="estudio");
+  const lista=history.filter(h=>(h.modo==="estudio"?"estudio":"examen")===recentTab);
+  if(!lista.length){
+    wrap.innerHTML=`<div class="home-empty">${recentTab==="estudio"?"Aún no has hecho ningún test en modo estudio.":"Aún no has realizado ningún test como examen."}</div>`;
     return;
   }
   // Show last 8 unique tests
   const seen=new Set(), recent=[];
-  for(const h of history){
+  for(const h of lista){
     const key=h.familia+"|||"+h.tema;
     if(!seen.has(key)){seen.add(key);recent.push(h);}
     if(recent.length>=8) break;
@@ -2203,16 +2252,17 @@ function renderHistory(){
     const byF={};history.forEach(h=>{if(!byF[h.familia])byF[h.familia]=[];byF[h.familia].push(h);});
     Object.keys(byF).sort().forEach(familia=>{
       const entries=byF[familia],color=gc(familia);
-      const avg=Math.round(entries.reduce((s,e)=>s+e.percent,0)/entries.length);
+      const exEntries=entries.filter(e=>e.modo!=="estudio");
+      const avg=exEntries.length?Math.round(exEntries.reduce((s,e)=>s+e.percent,0)/exEntries.length):0;
       const pc=avg>=50?"good":avg>=30?"":"bad";
       const block=document.createElement("div");block.className="hist-fam";
       const hdr=document.createElement("div");hdr.className="hf-hdr";
-      hdr.innerHTML=`<span class="hf-name" style="color:${color}">${familia}</span><span class="hf-badge">${entries.length}</span><span class="hf-badge ${pc}">${(avg/10).toFixed(1)}</span>`;
+      hdr.innerHTML=`<span class="hf-name" style="color:${color}">${familia}</span><span class="hf-badge">${entries.length}</span><span class="hf-badge ${exEntries.length?pc:""}">${exEntries.length?(avg/10).toFixed(1):"—"}</span>`;
       const body=document.createElement("div");body.className="hf-body";
       entries.forEach(h=>{
         const rc=h.percent>=50?"good":h.percent>=30?"mid":"bad";
         const e=document.createElement("div");e.className="hist-entry";
-        e.innerHTML=`<div class="he-ring ${rc}">${(h.percent/10).toFixed(1)}</div><div class="he-info"><div class="he-tema">${h.tema}</div><div class="he-meta">${h.correct}/${h.total} · ⏱ ${formatTime(h.duration||0)} · ${h.date}</div></div>`;
+        e.innerHTML=`<div class="he-ring ${rc}">${(h.percent/10).toFixed(1)}</div><div class="he-info"><div class="he-tema">${h.modo==="estudio"?"📖 ":""}${h.tema}</div><div class="he-meta">${h.correct}/${h.total} · ⏱ ${formatTime(h.duration||0)} · ${h.date}</div></div>`;
         body.appendChild(e);
       });
       hdr.addEventListener("click",()=>body.classList.toggle("hidden"));
