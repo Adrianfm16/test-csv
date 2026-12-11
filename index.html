@@ -904,6 +904,7 @@ async function dbLoadPreguntas(){
 async function dbDeleteTema(familia,tema){const enc=encodeURIComponent;await sf(`/preguntas?familia=eq.${enc(familia)}&tema=eq.${enc(tema)}`,{method:"DELETE",prefer:"return=minimal"});}
 
 async function dbSaveProgreso(s){
+  if(S.currentFallos) return; // repaso de fallos: selección aleatoria, no se guarda progreso a medias
   const enc=encodeURIComponent;
   const temaKey=s.tema||"Todas";
   try{ await sf(`/progreso?familia=eq.${enc(s.familia)}&tema=eq.${enc(temaKey)}&modo=eq.${enc(s.modo)}`,{method:"DELETE",prefer:"return=minimal"}); }catch(e){}
@@ -967,14 +968,33 @@ async function dbRemoveFallada(q){
   setTimeout(()=>{ if(S.questions.length) renderFamilias(); },600);
 }
 
+// Baraja in-place (Fisher-Yates) para que la selección de falladas sea realmente aleatoria
+function shuffleArr(arr){
+  for(let i=arr.length-1;i>0;i--){
+    const j=Math.floor(Math.random()*(i+1));
+    [arr[i],arr[j]]=[arr[j],arr[i]];
+  }
+  return arr;
+}
+
 async function dbLoadFalladas(familia, subtema, limite=30){
   const enc=encodeURIComponent;
   const email=currentUser?.email||"";
-  let url=`/preguntas_falladas?user_email=eq.${enc(email)}&order=veces_fallada.desc&limit=${Math.max(1,Math.min(parseInt(limite)||30,5000))}`;
-  if(familia) url+=`&familia=eq.${enc(familia)}`;
-  if(subtema) url+=`&subtema=eq.${enc(subtema)}`;
+  const n=Math.max(1,Math.min(parseInt(limite)||30,5000));
+  let base=`/preguntas_falladas?user_email=eq.${enc(email)}&order=id.asc`;
+  if(familia) base+=`&familia=eq.${enc(familia)}`;
+  if(subtema) base+=`&subtema=eq.${enc(subtema)}`;
   try{
-    const rows=await sf(url);
+    // Se cargan TODAS las falladas de la sección (paginando) y luego se eligen N al azar
+    let rows=[],offset=0;
+    while(true){
+      const page=await sf(`${base}&limit=1000&offset=${offset}`);
+      rows=rows.concat(page);
+      if(page.length<1000) break;
+      offset+=1000;
+    }
+    shuffleArr(rows);
+    rows=rows.slice(0,n);
     return rows.map(r=>({
       familia:r.familia, subtema:r.subtema, tema:r.tema, numero:r.numero,
       pregunta:r.pregunta, opciones:{A:r.opcion_a,B:r.opcion_b,C:r.opcion_c,D:r.opcion_d},
@@ -1390,13 +1410,14 @@ async function startTest(){
       qs=fam.allQuestions;
     }
   }
-  S.currentQuestions=[...qs].sort((a,b)=>a.numero-b.numero);
+  // En repaso de fallos se mantiene el orden aleatorio; en el resto, por número de pregunta
+  S.currentQuestions=S.currentFallos?[...qs]:[...qs].sort((a,b)=>a.numero-b.numero);
   S.endTime=null;
 
-  // Check for saved progress in cloud
+  // Check for saved progress in cloud (no aplica en repaso de fallos: cada test es una selección aleatoria nueva)
   let resumed = false;
   try {
-    const saved = await dbLoadProgreso(S.currentFamilia, S.currentTema||S.currentSubtema||"Todas", S.mode);
+    const saved = S.currentFallos ? null : await dbLoadProgreso(S.currentFamilia, S.currentTema||S.currentSubtema||"Todas", S.mode);
     if(saved && (Object.keys(saved.answers||{}).length > 0 || Object.keys(saved.exam_answers||{}).length > 0)){
       const answeredCount = Object.keys(saved.answers||{}).length + Object.keys(saved.exam_answers||{}).length;
       if(confirm(`Tienes un test a medias (${answeredCount} preguntas respondidas). ¿Continuar donde lo dejaste?`)){
@@ -1474,7 +1495,7 @@ async function finishStudy(){
   await addToHistory();
   updateStats();
   $("btnNext").disabled=true;$("btnFinish").disabled=true;
-  dbDeleteProgreso(S.currentFamilia,S.currentTema||S.currentSubtema||"Todas",S.mode).catch(()=>{});
+  if(!S.currentFallos) dbDeleteProgreso(S.currentFamilia,S.currentTema||S.currentSubtema||"Todas",S.mode).catch(()=>{});
 }
 
 // ── EXAM MODE ──────────────────────────────────────────────────────────────
@@ -1528,7 +1549,7 @@ async function finishExam(){
     else if(sel!=null&&!correct){ dbAddFallada(q).catch(()=>{}); }
   });
   await addToHistory();updateStats();
-  dbDeleteProgreso(S.currentFamilia,S.currentTema||S.currentSubtema||"Todas",S.mode).catch(()=>{});
+  if(!S.currentFallos) dbDeleteProgreso(S.currentFamilia,S.currentTema||S.currentSubtema||"Todas",S.mode).catch(()=>{});
   $("examView").style.display="none";
   showResults();
 }
