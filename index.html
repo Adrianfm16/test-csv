@@ -10,6 +10,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com"/>
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin/>
   <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400..700&family=Inter:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500;600&display=swap" rel="stylesheet"/>
+  <script>try{if(localStorage.getItem("tb_theme")==="dark")document.documentElement.setAttribute("data-theme","dark");}catch(e){}</script>
   <style>
 
     :root{
@@ -26,6 +27,22 @@
       --shadow-sm:0 1px 2px rgba(44,38,34,.04);
       --shadow-md:0 6px 20px -4px rgba(44,38,34,.10);
     }
+    /* MODO OSCURO */
+    html[data-theme="dark"]{
+      color-scheme:dark;
+      --bg:#1A1613; --surface:#241F1B; --surface2:#2D2722; --surface3:#38312B;
+      --border:#3D352E; --border-soft:#322B25;
+      --accent:#E2562E; --accent-soft:#3A241B;
+      --accent2:#5FB07F; --accent2-soft:#1E3027;
+      --accent3:#5B9BC7; --accent3-soft:#1D2D38;
+      --accent4:#A68BE0; --accent4-soft:#2A2338;
+      --text:#F1EBE0; --muted:#A39784; --muted2:#4D443A;
+      --success:#5FB07F; --danger:#E0604F; --warn:#E3A84F;
+      --warn-soft:#3A2E1A; --danger-soft:#3A201C;
+      --shadow-sm:0 1px 2px rgba(0,0,0,.30);
+      --shadow-md:0 6px 20px -4px rgba(0,0,0,.50);
+    }
+    body,.topbar,.login-card{transition:background-color .2s,color .2s,border-color .2s;}
     *{box-sizing:border-box;margin:0;padding:0;}
     body{font-family:var(--sans);background:var(--bg);color:var(--text);min-height:100vh;-webkit-font-smoothing:antialiased;}
 
@@ -473,6 +490,7 @@
 <!-- TOPBAR -->
 <!-- LOGIN SCREEN -->
 <div id="loginScreen">
+  <button class="btn-home theme-btn" onclick="toggleTheme()" title="Cambiar a modo oscuro" aria-label="Cambiar entre modo claro y oscuro" style="position:absolute;top:16px;right:16px">🌙</button>
   <div class="login-card">
     <div class="login-logo" id="loginLogoWrap"></div>
     <div>
@@ -497,6 +515,7 @@
   <div class="topbar-right">
     <div class="sdot" id="sDot"></div>
     <span class="stext" id="sText">Sin archivo</span>
+    <button class="btn-home theme-btn" onclick="toggleTheme()" title="Cambiar a modo oscuro" aria-label="Cambiar entre modo claro y oscuro">🌙</button>
     <button class="btn-home" onclick="goHome()" title="Inicio">🏠</button>
     <div class="user-badge" id="userBadge" onclick="logout()" title="Cerrar sesión" style="display:none">
       <img class="user-avatar" id="userAvatar" src="" alt=""/>
@@ -771,6 +790,23 @@ async function loginGoogle(){
   });
   if(error) showLoginError(error.message);
 }
+
+// ── Modo claro / oscuro ──
+function updateThemeBtns(){
+  const dark=document.documentElement.getAttribute("data-theme")==="dark";
+  document.querySelectorAll(".theme-btn").forEach(b=>{
+    b.textContent=dark?"☀️":"🌙";
+    b.title=dark?"Cambiar a modo claro":"Cambiar a modo oscuro";
+  });
+}
+function toggleTheme(){
+  const dark=document.documentElement.getAttribute("data-theme")==="dark";
+  if(dark) document.documentElement.removeAttribute("data-theme");
+  else document.documentElement.setAttribute("data-theme","dark");
+  try{localStorage.setItem("tb_theme",dark?"light":"dark");}catch(e){}
+  updateThemeBtns();
+}
+updateThemeBtns();
 
 async function logout(){
   if(!confirm("¿Cerrar sesión?")) return;
@@ -2109,17 +2145,17 @@ function renderDetalleCards(detalles){
       if(!opciones[l]) return "";
       return `<div style="position:relative;display:flex;align-items:center;gap:8px;padding:9px 12px;border-radius:10px;border:1.5px solid ${border};background:${bg};margin:0 0 6px 0;width:100%;box-sizing:border-box;">
         <div style="width:24px;height:24px;border-radius:50%;border:2px solid ${cBorder};background:${cBg};color:${cColor};display:flex;align-items:center;justify-content:center;font-size:11px;font-weight:700;flex-shrink:0">${l}</div>
-        <span style="font-size:13px;color:#2C2622;flex:1;">${opciones[l]||"(vacío)"}</span>${tag}</div>`;
+        <span style="font-size:13px;color:var(--text);flex:1;">${opciones[l]||"(vacío)"}</span>${tag}</div>`;
     }).join("");
-    const editBtnHtml=currentRol==="admin"?`<button onclick="openEditQuestionFromDetalle(${idx})" style="font-size:11px;padding:3px 10px;border-radius:999px;border:1px solid #C9BBA0;background:#EFE7D8;color:#7A6F5D;cursor:pointer;font-family:var(--sans);font-weight:600;flex-shrink:0;align-self:flex-start" onmouseover="this.style.borderColor='#8C6FC9';this.style.color='#8C6FC9'" onmouseout="this.style.borderColor='#C9BBA0';this.style.color='#7A6F5D'">✏️ Editar</button>`:"";
+    const editBtnHtml=currentRol==="admin"?`<button onclick="openEditQuestionFromDetalle(${idx})" style="font-size:11px;padding:3px 10px;border-radius:999px;border:1px solid var(--muted2);background:var(--surface3);color:var(--muted);cursor:pointer;font-family:var(--sans);font-weight:600;flex-shrink:0;align-self:flex-start" onmouseover="this.style.borderColor='var(--accent4)';this.style.color='var(--accent4)'" onmouseout="this.style.borderColor='var(--muted2)';this.style.color='var(--muted)'">✏️ Editar</button>`:"";
     const card=document.createElement("div");
-    card.style.cssText="position:relative;clear:both;background:#F2EBDF;border:2px solid #E6DCC9;border-radius:14px;overflow:hidden;margin:0 0 12px 0;display:block;width:100%;box-sizing:border-box;";
-    card.innerHTML=`<div style="display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border-bottom:1px solid #E6DCC9;color:#2C2622;">
-        <span style="font-family:monospace;font-size:11px;color:#9A8F7E;flex-shrink:0;font-weight:700">P${d.numero}</span>
-        <span style="font-size:14px;font-weight:600;flex:1;color:#2C2622;">${d.pregunta || "(sin texto)"}</span>
+    card.style.cssText="position:relative;clear:both;background:var(--surface2);border:2px solid var(--border);border-radius:14px;overflow:hidden;margin:0 0 12px 0;display:block;width:100%;box-sizing:border-box;";
+    card.innerHTML=`<div style="display:flex;align-items:flex-start;gap:10px;padding:12px 14px;border-bottom:1px solid var(--border);color:var(--text);">
+        <span style="font-family:monospace;font-size:11px;color:var(--muted);flex-shrink:0;font-weight:700">P${d.numero}</span>
+        <span style="font-size:14px;font-weight:600;flex:1;color:var(--text);">${d.pregunta || "(sin texto)"}</span>
         ${badge}${editBtnHtml}
       </div>
-      <div style="padding:10px 14px 14px;color:#2C2622;">${optsHtml}${d.referencia?`<div style="margin-top:6px;padding:7px 12px;border-radius:10px;background:#ECE5F8;border:1px solid #8C6FC9;font-family:monospace;font-size:10px;color:#8C6FC9">📖 ${d.referencia}</div>`:""}</div>`;
+      <div style="padding:10px 14px 14px;color:var(--text);">${optsHtml}${d.referencia?`<div style="margin-top:6px;padding:7px 12px;border-radius:10px;background:var(--accent4-soft);border:1px solid var(--accent4);font-family:monospace;font-size:10px;color:var(--accent4)">📖 ${d.referencia}</div>`:""}</div>`;
     cardsList.appendChild(card);
   });
 }
