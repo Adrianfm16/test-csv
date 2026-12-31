@@ -1355,6 +1355,7 @@ async function openReview(h){
       const card=document.createElement("div");card.className="result-card";card.style.marginBottom="10px";
       card.innerHTML=`<div class="rc-hdr"><span class="rc-num">P${r.numero}</span><span class="rc-q">${r.pregunta}</span>${badge}</div>
         <div class="rc-body">${opts}${r.referencia?`<div style="margin-top:4px;padding:7px 12px;border-radius:10px;background:var(--accent4-soft);border:1px solid var(--accent4);font-family:var(--mono);font-size:11px;color:var(--accent4)">📖 ${r.referencia}</div>`:""}</div>`;
+      card.querySelector(".rc-body").appendChild(iaBox({pregunta:r.pregunta,opciones:{A:r.opcion_a,B:r.opcion_b,C:r.opcion_c,D:r.opcion_d},correcta:r.correcta,referencia:r.referencia},r.es_blanco?null:r.respuesta_usuario));
       $("reviewList").appendChild(card);
     });
   }catch(e){$("reviewSummary").innerHTML="";$("reviewList").innerHTML=`<div class="hist-empty">Error cargando detalle: ${e.message}</div>`;}
@@ -2198,6 +2199,7 @@ function renderDetalleCards(detalles){
         ${badge}${editBtnHtml}
       </div>
       <div style="padding:10px 14px 14px;color:var(--text);">${optsHtml}${d.referencia?`<div style="margin-top:6px;padding:7px 12px;border-radius:10px;background:var(--accent4-soft);border:1px solid var(--accent4);font-family:monospace;font-size:10px;color:var(--accent4)">📖 ${d.referencia}</div>`:""}</div>`;
+    card.lastElementChild.appendChild(iaBox({pregunta:d.pregunta,opciones:{A:d.opcion_a,B:d.opcion_b,C:d.opcion_c,D:d.opcion_d},correcta:d.correcta,referencia:d.referencia},d.es_blanco?null:d.respuesta_usuario));
     cardsList.appendChild(card);
   });
 }
