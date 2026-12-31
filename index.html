@@ -1508,7 +1508,7 @@ function iaBox(q,respuesta){
       btn.disabled=true;out.style.display="block";out.textContent="Preguntando a Gemini…";
       try{
         const {data:{session}}=await _supa.auth.getSession();
-        const r=await fetch(SUPA_URL+"/functions/v1/gemini",{method:"POST",headers:{"apikey":SUPA_KEY,"Authorization":"Bearer "+(session?.access_token||SUPA_KEY),"Content-Type":"application/json"},body:JSON.stringify({tipo,...datos})});
+        const r=await fetch(SUPA_URL+"/functions/v1/clever-processor",{method:"POST",headers:{"apikey":SUPA_KEY,"Authorization":"Bearer "+(session?.access_token||SUPA_KEY),"Content-Type":"application/json"},body:JSON.stringify({tipo,...datos})});
         const j=await r.json().catch(()=>({}));
         if(!r.ok||!j.texto) throw new Error(j.error||j.message||("Error "+r.status));
         out.innerHTML=`<b>${titulo}</b> <small>(generado por Gemini, contrástalo con el temario)</small><br>${iaFormato(j.texto)}`;
