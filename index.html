@@ -483,6 +483,13 @@
     .edit-save-btn{width:100%;padding:12px;border-radius:999px;background:var(--accent);color:#fff;font-family:var(--sans);font-size:14px;font-weight:700;border:none;cursor:pointer;transition:all .15s;margin-top:4px;}
     .edit-save-btn:hover{filter:brightness(1.06);}
     .edit-save-btn:disabled{opacity:.5;cursor:default;}
+    .ia-box{margin-top:10px;}
+    .ia-btns{display:flex;gap:8px;flex-wrap:wrap;}
+    .ia-btn{font-family:var(--sans);font-size:12px;font-weight:700;padding:7px 14px;border-radius:999px;border:1px solid var(--accent4);background:var(--accent4-soft);color:var(--accent4);cursor:pointer;}
+    .ia-btn:disabled{opacity:.5;cursor:default;}
+    .ia-out{margin-top:8px;padding:12px 14px;border-radius:12px;background:var(--surface2);border:1px solid var(--border);color:var(--text);font-size:13px;line-height:1.55;white-space:pre-wrap;}
+    #iaStudy{margin:0 16px 16px;}
+    #iaStudy:empty{display:none;}
   </style>
 </head>
 <body>
@@ -657,6 +664,7 @@
           Respuesta correcta: <b id="qCL"></b> — <span id="qCT"></span>
           <div class="ref-page" id="qRP"></div>
         </div>
+        <div id="iaStudy"></div>
       </div>
       <div class="q-nav">
         <button class="nav-btn danger" onclick="exitStudy()">← Salir</button>
@@ -1480,6 +1488,37 @@ async function startTest(){
 function backToSelector(){hideAll(false);$("modeSelector").style.display="block";}
 function repeatExam(){hideAll(false);startTest();}
 
+// ── GEMINI: explicación y nemotecnia ───────────────────────────────────────
+const iaCajas=new Map(); // una caja por pregunta: conserva lo ya pedido y no repite llamadas
+function iaFormato(t){
+  return t.replace(/&/g,"&amp;").replace(/</g,"&lt;").replace(/>/g,"&gt;")
+    .replace(/\*\*(.+?)\*\*/g,"<b>$1</b>").replace(/^#+\s*/gm,"").replace(/^\s*\*\s+/gm,"• ");
+}
+function iaBox(q,respuesta){
+  const datos={pregunta:q.pregunta,opciones:q.opciones,correcta:q.correcta,respuesta:respuesta||null,referencia:q.referencia||""};
+  const key=JSON.stringify(datos);
+  if(iaCajas.has(key)) return iaCajas.get(key);
+  const box=document.createElement("div");box.className="ia-box";
+  const botones=document.createElement("div");botones.className="ia-btns";box.appendChild(botones);
+  [["explicar","🤔 No lo entiendo","💡 Explicación"],["nemotecnia","🧠 Nemotecnia","🧠 Nemotecnia"]].forEach(([tipo,etiqueta,titulo])=>{
+    const btn=document.createElement("button");btn.type="button";btn.className="ia-btn";btn.textContent=etiqueta;
+    const out=document.createElement("div");out.className="ia-out";out.style.display="none";
+    btn.addEventListener("click",async()=>{
+      btn.disabled=true;out.style.display="block";out.textContent="Preguntando a Gemini…";
+      try{
+        const {data:{session}}=await _supa.auth.getSession();
+        const r=await fetch(SUPA_URL+"/functions/v1/gemini",{method:"POST",headers:{"apikey":SUPA_KEY,"Authorization":"Bearer "+(session?.access_token||SUPA_KEY),"Content-Type":"application/json"},body:JSON.stringify({tipo,...datos})});
+        const j=await r.json().catch(()=>({}));
+        if(!r.ok||!j.texto) throw new Error(j.error||j.message||("Error "+r.status));
+        out.innerHTML=`<b>${titulo}</b> <small>(generado por Gemini, contrástalo con el temario)</small><br>${iaFormato(j.texto)}`;
+      }catch(e){out.textContent="⚠️ No se ha podido consultar a Gemini: "+e.message;btn.disabled=false;}
+    });
+    botones.appendChild(btn);box.appendChild(out);
+  });
+  iaCajas.set(key,box);
+  return box;
+}
+
 // ── STUDY MODE ─────────────────────────────────────────────────────────────
 function renderStudy(){
   const qs=S.currentQuestions,idx=S.currentIndex,q=qs[idx];
@@ -1511,6 +1550,8 @@ function renderStudy(){
     $("qOpts").appendChild(div);
   });
   if(saved){$("qRef").classList.add("show");$("qCL").textContent=q.correcta;$("qCT").textContent=q.opciones[q.correcta];$("qRP").textContent=q.referencia?`📖 ${q.referencia}`:"";}
+  $("iaStudy").innerHTML="";
+  if(saved) $("iaStudy").appendChild(iaBox(q,saved.selected));
   $("btnPrev").disabled=idx===0;
   $("btnNext").disabled=!saved||idx>=qs.length-1;
   $("btnFinish").disabled=Object.keys(S.answers).length<qs.length;
@@ -1673,6 +1714,7 @@ function showResults(){
       ${optsHtml}
       ${q.referencia?`<div style="margin-top:4px;padding:8px 14px;border-radius:12px;background:var(--accent4-soft);border:1px solid var(--accent4);font-family:var(--mono);font-size:11px;color:var(--accent4);font-weight:600">📖 ${q.referencia}</div>`:""}
     </div>`;
+    card.querySelector(".rc-body").appendChild(iaBox(q,isBlank?null:a.selected));
     list.appendChild(card);
   });
 }
